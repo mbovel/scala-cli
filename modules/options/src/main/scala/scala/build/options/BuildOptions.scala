@@ -485,6 +485,12 @@ final case class BuildOptions(
         val params = Artifacts.ScalaArtifactsParams(
           params = scalaParams0,
           organization = scalaOrganization,
+          scalaVersionPolicy =
+            if !internal.runDependency || customScalaOrganization.nonEmpty then
+              Artifacts.ScalaVersionPolicy.Force
+            else if scalaOptions.scalaVersion.isDefined then
+              Artifacts.ScalaVersionPolicy.ForceWithWarning
+            else Artifacts.ScalaVersionPolicy.Prefer,
           compilerPlugins = value(compilerPlugins(logger)),
           addJsTestBridge = addJsTestBridge.filter(_ => isTests),
           addNativeTestInterface = addNativeTestInterface.filter(_ => isTests),

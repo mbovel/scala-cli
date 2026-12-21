@@ -3,6 +3,7 @@ package scala.build
 import coursier.cache.FileCache
 import coursier.core.{Classifier, Module, ModuleName, Organization, Repository}
 import coursier.error.ResolutionError
+import coursier.graph.Conflict
 import coursier.util.Task
 import coursier.version.{Version, VersionConstraint}
 import coursier.{
@@ -122,9 +123,14 @@ object Artifacts {
     providedModules: Map[String, VersionConstraint] = Map.empty
   )
 
+  enum ScalaVersionPolicy {
+    case Force, ForceWithWarning, Prefer
+  }
+
   final case class ScalaArtifactsParams(
     params: ScalaParameters,
     organization: String,
+    scalaVersionPolicy: ScalaVersionPolicy,
     compilerPlugins: Seq[Positioned[AnyDependency]],
     addJsTestBridge: Option[String],
     addNativeTestInterface: Option[String],
@@ -506,6 +512,8 @@ object Artifacts {
     }
 
     val scalaToolchainForDeps = scalaOpt.map(_.toolchain).getOrElse(ScalaToolchain())
+    val scalaVersionPolicy    =
+      scalaArtifactsParamsOpt.fold(ScalaVersionPolicy.Force)(_.scalaVersionPolicy)
 
     val (fetcher: Fetch[Task], fetchRes: Fetch.Result) = value {
       fetchAnyDependenciesWithResult(
@@ -516,7 +524,10 @@ object Artifacts {
         cache.withMessage(updatedDependenciesMessage),
         classifiersOpt = Some(Set("_") ++ (if (fetchSources) Set("sources") else Set.empty)),
         maybeRecoverOnError,
-        toolchain = scalaToolchainForDeps
+        toolchain = scalaToolchainForDeps,
+        // Without sources, the default Scala version still expands :: coordinates, but a
+        // dependency can bring in a newer standard library.
+        forceScalaVersion = scalaVersionPolicy != ScalaVersionPolicy.Prefer
       )
     }
 
@@ -533,6 +544,16 @@ object Artifacts {
           rewriteRootDeps(scalaToolchainForDeps)(updatedDependencies0.map(_._2._1))
         )
           .left.map(CoursierDependencyError(_))
+      }
+      if scalaVersionPolicy == ScalaVersionPolicy.ForceWithWarning then {
+        val library = if scalaVersion.startsWith("3.") then "scala3-library_3" else "scala-library"
+        for {
+          conflict <- Conflict(resolution)
+          if conflict.module.organization.value == ScalaOptions.defaultOrganization
+          if conflict.module.name.value == library
+          wanted = conflict.wantedVersionConstraint
+          if wanted.preferred.orElse(wanted.interval.from).exists(_ > conflict.version0)
+        } logger.message(s"$warnPrefix ${conflict.repr}. Omit -S to use the newer version.")
       }
       // this is actually fetcher.artifacts, which is a private field…
       val artifacts = coursier.Artifacts().copy(
@@ -750,7 +771,8 @@ object Artifacts {
     cache: FileCache[Task],
     classifiersOpt: Option[Set[String]],
     maybeRecoverOnError: BuildException => Option[BuildException],
-    toolchain: ScalaToolchain
+    toolchain: ScalaToolchain,
+    forceScalaVersion: Boolean = true
   ): Either[BuildException, (coursier.Fetch[Task], coursier.Fetch.Result)] = either {
     val coursierDependenciesWithFallbacks: Seq[Positioned[(
       CsDependency,
@@ -766,11 +788,12 @@ object Artifacts {
         .flatMap(_._2)
         .toMap
 
+    val forceScalaVersionOpt = paramsOpt.filter(_ => forceScalaVersion).map(_.scalaVersion)
     value {
       fetchCsDependencies(
         dependencies = coursierDependencies,
         extraRepositories = extraRepositories,
-        forceScalaVersionOpt = paramsOpt.map(_.scalaVersion),
+        forceScalaVersionOpt = forceScalaVersionOpt,
         forcedVersions = Nil,
         logger = logger,
         cache = cache,
@@ -782,7 +805,7 @@ object Artifacts {
           fetcher(
             dependencies = coursierDependencies,
             extraRepositories = extraRepositories,
-            forceScalaVersionOpt = paramsOpt.map(_.scalaVersion),
+            forceScalaVersionOpt = forceScalaVersionOpt,
             forcedVersions = Nil,
             cache = cache,
             classifiersOpt = classifiersOpt,

@@ -245,6 +245,14 @@ object Run extends ScalaCommand[RunOptions] with BuildCommandHelpers {
         configDb.get(Keys.actions).getOrElse(None)
       )
 
+    val runBuildOptions =
+      if inputs.isEmpty && initialBuildOptions.platform.value == Platform.JVM &&
+        initialBuildOptions.classPathOptions.extraDependencies.toSeq.nonEmpty &&
+        !initialBuildOptions.sourceGeneratorOptions.useBuildInfo.contains(true)
+      then
+        initialBuildOptions.copy(internal = initialBuildOptions.internal.copy(runDependency = true))
+      else initialBuildOptions
+
     val shouldBuildTestScope = options.shared.scope.test.getOrElse(false)
     if shouldBuildTestScope then
       logger.log("Test scope enabled, including test scope inputs on the classpath...")
@@ -268,7 +276,7 @@ object Run extends ScalaCommand[RunOptions] with BuildCommandHelpers {
 
       val watcher = Build.watch(
         inputs = inputs,
-        options = initialBuildOptions,
+        options = runBuildOptions,
         compilerMaker = compilerMaker,
         docCompilerMakerOpt = None,
         logger = logger,
@@ -344,7 +352,7 @@ object Run extends ScalaCommand[RunOptions] with BuildCommandHelpers {
     else
       Build.build(
         inputs = inputs,
-        options = initialBuildOptions,
+        options = runBuildOptions,
         compilerMaker = compilerMaker,
         docCompilerMakerOpt = None,
         logger = logger,

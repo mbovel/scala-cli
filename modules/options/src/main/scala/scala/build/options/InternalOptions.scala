@@ -25,6 +25,7 @@ final case class InternalOptions(
     * really needed.
     */
   keepResolution: Boolean = false,
+  runDependency: Boolean = false,
   extraSourceFiles: Seq[Positioned[CodeFile]] = Nil,
   exclude: Seq[Positioned[String]] = Nil,
   offline: Option[Boolean] = None
