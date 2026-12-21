@@ -436,6 +436,11 @@ object Build {
         value(scopedSources.sources(Scope.Test, baseOptions, inputs.workspace, logger))
       val testOptions = testSources.buildOptions
 
+      // Main and test share a runtime class path. Keep Scala pinned if either scope compiles.
+      def hasSources(sources: Sources): Boolean =
+        sources.paths.nonEmpty || sources.inMemory.nonEmpty
+      val needsCompilation = hasSources(mainSources) || (buildTests && hasSources(testSources))
+
       def doBuildScope(
         options: BuildOptions,
         sources: Sources,
@@ -447,11 +452,18 @@ object Build {
 
           val generatedSources = sources0.generateSources(inputs0.generatedSrcRoot(scope))
 
+          val buildOptions =
+            if options.internal.runDependency &&
+              (needsCompilation || options.platform.value != Platform.JVM)
+            then
+              options.copy(internal = options.internal.copy(runDependency = false))
+            else options
+
           val res = build(
             inputs = inputs0,
             sources = sources0,
             generatedSources = generatedSources,
-            options = options,
+            options = buildOptions,
             scope = scope,
             logger = logger,
             buildClient = buildClient,

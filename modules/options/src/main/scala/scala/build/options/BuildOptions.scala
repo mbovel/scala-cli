@@ -488,9 +488,10 @@ final case class BuildOptions(
           scalaVersionPolicy =
             if !internal.runDependency || customScalaOrganization.nonEmpty then
               Artifacts.ScalaVersionPolicy.Force
-            else if scalaOptions.scalaVersion.isDefined then
-              Artifacts.ScalaVersionPolicy.ForceWithWarning
-            else Artifacts.ScalaVersionPolicy.Prefer,
+            else if scalaOptions.scalaVersion.isEmpty then Artifacts.ScalaVersionPolicy.Prefer
+            // With --test the main scope already reported any downgrade of the shared dependencies.
+            else if isTests then Artifacts.ScalaVersionPolicy.Force
+            else Artifacts.ScalaVersionPolicy.ForceWithWarning,
           compilerPlugins = value(compilerPlugins(logger)),
           addJsTestBridge = addJsTestBridge.filter(_ => isTests),
           addNativeTestInterface = addNativeTestInterface.filter(_ => isTests),

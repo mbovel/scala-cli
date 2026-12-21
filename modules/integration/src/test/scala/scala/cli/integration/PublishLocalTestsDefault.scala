@@ -25,13 +25,23 @@ class PublishLocalTestsDefault extends PublishLocalTestDefinitions with TestDefa
       os.proc(TestUtil.cli, "--power", "publish", "local", ".", publishOptions)
         .call(cwd = root)
 
-      val defaultVersion = Seq("--cli-default-scala-version", olderScala)
-      val output         =
-        stableStdoutOf(TestUtil.cli, defaultVersion, "run", "--dep", dep, extraOptions)(cwd = root)
-      expect(output == "true")
+      val defaultVersion                = Seq("--cli-default-scala-version", olderScala)
+      val runArgs                       = Seq("run", "--dep", dep) ++ extraOptions
+      def runApp(args: String*): String =
+        stableStdoutOf(TestUtil.cli, defaultVersion, runArgs, args)(cwd = root)
+      expect(runApp() == "true")
+
+      val app = root / "app"
+      os.makeDir(app)
+      val appArgs        = Seq("app", "-M", "hello", "--server=false")
+      val emptyDirOutput = runApp(appArgs*)
+      expect(emptyDirOutput == "true")
+      os.write(app / "Marker.scala", "package marker\nobject Marker")
+      val classpath = runApp((appArgs :+ "--command")*)
+      expect(classpath.contains(s"scala3-library_3-$olderScala.jar"))
 
       val explicit =
-        os.proc(TestUtil.cli, "run", "-S", olderScala, "--dep", dep, "--command", extraOptions)
+        os.proc(TestUtil.cli, runArgs, "-S", olderScala, "--command", "--test")
           .call(cwd = root, stderr = os.Pipe)
       expect(explicit.out.text().contains(s"scala3-library_3-$olderScala.jar"))
       val warnings = explicit.err.text().linesIterator.filter(_.contains(dep)).toList

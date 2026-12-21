@@ -246,10 +246,7 @@ object Run extends ScalaCommand[RunOptions] with BuildCommandHelpers {
       )
 
     val runBuildOptions =
-      if inputs.isEmpty && initialBuildOptions.platform.value == Platform.JVM &&
-        initialBuildOptions.classPathOptions.extraDependencies.toSeq.nonEmpty &&
-        !initialBuildOptions.sourceGeneratorOptions.useBuildInfo.contains(true)
-      then
+      if initialBuildOptions.classPathOptions.extraDependencies.toSeq.nonEmpty then
         initialBuildOptions.copy(internal = initialBuildOptions.internal.copy(runDependency = true))
       else initialBuildOptions
 
